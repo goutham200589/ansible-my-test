@@ -1,0 +1,136 @@
+---
+- name: Configure GCP Backup DNS Server (Public IP Port 53 + Tailscale Admin)
+  hosts: localhost
+  connection: local
+  become: true
+
+  vars:
+    swap_file_path: /swapfile
+    swap_size_mb: 1024
+    adguard_dir: /opt/AdGuardHome
+    adguard_admin_user: "admin"
+    adguard_admin_pass_hash: "$2y$10$REPLACE_WITH_YOUR_BCRYPT_HASH"
+
+  tasks:
+    - name: Update apt cache and upgrade packages
+      ansible.builtin.apt:
+        update_cache: true
+        upgrade: safe
+        cache_valid_time: 3600
+
+    - name: Install prerequisite packages
+      ansible.builtin.apt:
+        name:
+          - curl
+          - git
+          - ca-certificates
+          - gnupg
+        state: present
+
+    # --- 1. Configure 1 GB Swap for e2-micro ---
+    - name: Check if swapfile exists
+      ansible.builtin.stat:
+        path: "{{ swap_file_path }}"
+      register: swapfile_stat
+
+    - name: Create 1 GB swapfile
+      ansible.builtin.command: fallocate -l {{ swap_size_mb }}M {{ swap_file_path }}
+      when: not swapfile_stat.stat.exists
+
+    - name: Set permissions on swapfile
+      ansible.builtin.file:
+        path: "{{ swap_file_path }}"
+        owner: root
+        group: root
+        mode: "0600"
+
+    - name: Format swapfile
+      ansible.builtin.command: mkswap {{ swap_file_path }}
+      when: not swapfile_stat.stat.exists
+
+    - name: Enable swapfile
+      ansible.builtin.command: swapon {{ swap_file_path }}
+      when: not swapfile_stat.stat.exists
+
+    - name: Persist swapfile in /etc/fstab
+      ansible.posix.mount:
+        name: none
+        src: "{{ swap_file_path }}"
+        fstype: swap
+        opts: sw
+        passno: 0
+        dump: 0
+        state: present
+
+    # --- 2. Install & Verify Tailscale ---
+    - name: Check if Tailscale is installed
+      ansible.builtin.command: which tailscale
+      register: tailscale_installed
+      failed_when: false
+      changed_when: false
+
+    - name: Install Tailscale via official script
+      ansible.builtin.shell: curl -fsSL https://tailscale.com | sh
+      when: tailscale_installed.rc != 0
+
+    - name: Ensure tailscaled service is enabled and running
+      ansible.builtin.systemd:
+        name: tailscaled
+        state: started
+        enabled: true
+
+    - name: Get Tailscale IPv4 address
+      ansible.builtin.command: tailscale ip -4
+      register: tailscale_ip
+      changed_when: false
+      failed_when: tailscale_ip.rc != 0
+
+    # --- 3. Install AdGuard Home ---
+    - name: Check if AdGuard Home is already installed
+      ansible.builtin.stat:
+        path: "{{ adguard_dir }}/AdGuardHome"
+      register: agh_binary
+
+    - name: Install AdGuard Home binary
+      ansible.builtin.shell: >
+        curl -s -S -L https://githubusercontent.com
+        | sh -s -- -v -o /opt
+      when: not agh_binary.stat.exists
+
+    - name: Deploy AdGuardHome.yaml (Public DNS Port 53 + Tailscale-Only Web UI)
+      ansible.builtin.copy:
+        dest: "{{ adguard_dir }}/AdGuardHome.yaml"
+        owner: root
+        group: root
+        mode: "0600"
+        force: false
+        content: |
+          http:
+            address: {{ tailscale_ip.stdout | trim }}:80
+          users:
+            - name: {{ adguard_admin_user }}
+              password: {{ adguard_admin_pass_hash }}
+          dns:
+            bind_hosts:
+              - 0.0.0.0
+            port: 53
+            upstream_dns:
+              - https://quad9.net
+              - https://cloudflare-dns.com
+            bootstrap_dns:
+              - 9.9.9.9
+              - 1.1.1.1
+          schema_version: 29
+      notify: Restart AdGuardHome
+
+    - name: Ensure AdGuardHome service is enabled and started
+      ansible.builtin.systemd:
+        name: AdGuardHome
+        state: started
+        enabled: true
+
+  handlers:
+    - name: Restart AdGuardHome
+      ansible.builtin.systemd:
+        name: AdGuardHome
+        state: restarted

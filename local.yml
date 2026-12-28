@@ -93,8 +93,7 @@
 
     - name: Install AdGuard Home binary
       ansible.builtin.shell: >
-        curl -s -S -L https://githubusercontent.com
-        | sh -s -- -v -o /opt
+        curl -s -S -L https://raw.githubusercontent.com/AdguardTeam/AdGuardHome/master/scripts/install.sh | sh -s -- -v -o /opt
       when: not agh_binary.stat.exists
 
     - name: Deploy AdGuardHome.yaml (Public DNS Port 53 + Tailscale-Only Web UI)

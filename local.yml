@@ -70,7 +70,7 @@
       changed_when: false
 
     - name: Install Tailscale via official script
-      ansible.builtin.shell: curl -fsSL https://tailscale.com | sh
+      ansible.builtin.shell: curl -fsSL https://tailscale.com/install.sh | sh
       when: tailscale_installed.rc != 0
 
     - name: Ensure tailscaled service is enabled and running

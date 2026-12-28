@@ -1,6 +1,6 @@
 ---
 - name: Configure GCP Backup DNS Server (Public IP Port 53 + Tailscale Admin)
-  hosts: instance-20261228-200132
+  hosts: all
   connection: local
   become: true
 

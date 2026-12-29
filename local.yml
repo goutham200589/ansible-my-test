@@ -8,8 +8,7 @@
     swap_file_path: /swapfile
     swap_size_mb: 1024
     adguard_dir: /opt/AdGuardHome
-    adguard_admin_user: "admin"
-    adguard_admin_pass_hash: "$2y$10$REPLACE_WITH_YOUR_BCRYPT_HASH"
+    adguard_admin_user: "goutham"
 
   tasks:
     - name: Update apt cache and upgrade packages
@@ -79,12 +78,6 @@
         state: started
         enabled: true
 
-    - name: Get Tailscale IPv4 address
-      ansible.builtin.command: tailscale ip -4
-      register: tailscale_ip
-      changed_when: false
-      failed_when: tailscale_ip.rc != 0
-
     # --- 3. Install AdGuard Home ---
     - name: Check if AdGuard Home is already installed
       ansible.builtin.stat:
@@ -108,7 +101,7 @@
             address: {{ tailscale_ip.stdout | trim }}:80
           users:
             - name: {{ adguard_admin_user }}
-              password: {{ adguard_admin_pass_hash }}
+              password: 
           dns:
             bind_hosts:
               - 0.0.0.0
